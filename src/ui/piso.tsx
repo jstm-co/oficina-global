@@ -60,18 +60,30 @@ export function cx(...nombres: Array<string | false | null | undefined>): string
   return nombres.filter(Boolean).join(" ");
 }
 
-export function Icono({ nombre, tam = 16, className }: { nombre: NombreIcono | string; tam?: 12 | 14 | 16 | 18; className?: string }) {
-  const paths = (PATHS as Record<string, string>)[nombre] ?? "";
+/**
+ * El contenido de cada ícono, UN objeto por nombre. React 19 vuelve a escribir `innerHTML` cuando el objeto de
+ * `dangerouslySetInnerHTML` es otro, aunque el texto sea igual: con un objeto nuevo en cada dibujo, cada ícono
+ * destruía y creaba sus trazos en cada redibujo de la página, y en Paperclip cada nodo insertado hace recalcular los
+ * estilos del documento entero (sus reglas con `:has()`).
+ */
+const TRAZOS = new Map<string, { __html: string }>();
+function trazosDe(nombre: string): { __html: string } {
+  let t = TRAZOS.get(nombre);
+  if (!t) TRAZOS.set(nombre, (t = { __html: (PATHS as Record<string, string>)[nombre] ?? "" }));
+  return t;
+}
+
+export const Icono = memo(function Icono({ nombre, tam = 16, className }: { nombre: NombreIcono | string; tam?: 12 | 14 | 16 | 18; className?: string }) {
   return (
     <svg
       className={cx("of-i", tam !== 16 && `of-s${tam}`, className)}
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"
-      dangerouslySetInnerHTML={{ __html: paths }}
+      dangerouslySetInnerHTML={trazosDe(nombre)}
     />
   );
-}
+});
 
 /** Clase de color de la empresa (paleta fija por prefijo, como Board global). */
 /**
@@ -147,10 +159,14 @@ function Spr(o: OpcionesSpr) {
     zIndex: o.z,
   } as CSSProperties;
   const animado = (o.n ?? 1) > 1;
-  if (!animado) return <i ref={o.refEl} className={cx("of-spr", o.className)} style={estilo} />;
+  // Los personajes y las mascotas pasan de quietos a animados todo el tiempo: su tira queda siempre en el DOM (oculta
+  // mientras están quietos) para no insertar ni quitar un nodo en cada cambio. En Paperclip cada nodo insertado o
+  // quitado hace recalcular los estilos del documento entero (sus reglas `html:has(…)`).
+  const alterna = o.hoja === "pj" || o.hoja === "ma";
+  if (!animado && !alterna) return <i ref={o.refEl} className={cx("of-spr", o.className)} style={estilo} />;
   return (
-    <i ref={o.refEl} className={cx("of-spr of-an", o.className)} style={estilo}>
-      <i className={cx("of-tira", o.una && "of-una")} style={{ "--n": o.n, "--ms": o.ms, "--d": o.d ?? 0 } as CSSProperties} />
+    <i ref={o.refEl} className={cx("of-spr", animado && "of-an", o.className)} style={estilo}>
+      <i className={cx("of-tira", animado && o.una && "of-una")} style={{ "--n": animado ? o.n : 1, "--ms": animado ? o.ms : 0, "--d": animado ? (o.d ?? 0) : 0 } as CSSProperties} />
     </i>
   );
 }
@@ -1070,23 +1086,35 @@ function Sala({ sala, empresa, agentes, o, escala, atenuada, onAcercar, onReinte
     // apuntando a su dueño. Los de quien camina no se corren.
     const fijos = Array.from(room.querySelectorAll<HTMLElement>(".of-globos > .of-bub"));
     if (fijos.length > 0) {
-      for (const g of fijos) for (const v of ["--gx", "--gy", "--gc"]) g.style.removeProperty(v);
+      // Solo se escribe lo que cambia: un globo que siempre va corrido (el de la mesa, pegado al muro) se reescribía
+      // en cada pasada, y cada escritura de estilo hace recalcular los estilos del documento. La caja sin correr se
+      // saca restando el corrimiento que ya tiene, en vez de quitarlo y volver a medir.
+      const poner = (g: HTMLElement, v: string, valor: string | null) => {
+        if (g.style.getPropertyValue(v) === (valor ?? "")) return;
+        if (valor === null) g.style.removeProperty(v);
+        else g.style.setProperty(v, valor);
+      };
       const cajas = fijos.map((g) => {
         const q = g.getBoundingClientRect();
-        return { l: q.left, r: q.right, t: q.top, b: q.bottom };
+        const gx = (parseFloat(g.style.getPropertyValue("--gx")) || 0) * pantalla;
+        const gy = (parseFloat(g.style.getPropertyValue("--gy")) || 0) * pantalla;
+        return { l: q.left - gx, r: q.right - gx, t: q.top - gy, b: q.bottom - gy };
       });
       const corr = repartirGlobos(cajas, rr.left + 4 * pantalla, rr.right - 4 * pantalla, 4 * pantalla);
       fijos.forEach((g, i) => {
         const c = cajas[i]!;
         const dx = Math.round(corr[i]!.dx / pantalla);
         const dy = Math.round(corr[i]!.dy / pantalla);
-        if (dx !== 0) g.style.setProperty("--gx", `${dx}px`);
-        if (dy !== 0) g.style.setProperty("--gy", `${dy}px`);
-        if (dx === 0) return;
-        const antes = (rr.left + Number(g.style.getPropertyValue("--x")) * k - c.l) / pantalla;
-        const ancho = (c.r - c.l) / pantalla;
-        const ahora = Math.max(6, Math.min(ancho - 6, antes - dx));
-        if (Math.abs(ahora - antes) > 0.5) g.style.setProperty("--gc", `${ahora - antes}px`);
+        poner(g, "--gx", dx !== 0 ? `${dx}px` : null);
+        poner(g, "--gy", dy !== 0 ? `${dy}px` : null);
+        let gc: string | null = null;
+        if (dx !== 0) {
+          const antes = (rr.left + Number(g.style.getPropertyValue("--x")) * k - c.l) / pantalla;
+          const ancho = (c.r - c.l) / pantalla;
+          const ahora = Math.max(6, Math.min(ancho - 6, antes - dx));
+          if (Math.abs(ahora - antes) > 0.5) gc = `${Math.round((ahora - antes) * 10) / 10}px`;
+        }
+        poner(g, "--gc", gc);
       });
     }
     const hilos = Array.from(room.querySelectorAll<HTMLElement>(".of-hilo"));
@@ -1242,7 +1270,7 @@ function CapaMascotas({ vida, tocables }: { vida: Vida; tocables: boolean }) {
         };
         const contenido = (
           <>
-            <Spr key={m.anim} hoja="ma" x={0} y={0} w={16} h={16} sx={a.desde * 16} sy={fila * 16} n={a.cuadros} ms={a.ms} d={hash(m.id) % 900} />
+            <Spr hoja="ma" x={0} y={0} w={16} h={16} sx={a.desde * 16} sy={fila * 16} n={a.cuadros} ms={a.ms} d={hash(m.id) % 900} />
             {m.dice ? (
               <span key={m.dice} className={cx("of-pet-dice", `is-${m.lado}`)} aria-hidden="true">
                 {esMarca(marca, "mascota", m.id) ? <Parlante /> : null}
