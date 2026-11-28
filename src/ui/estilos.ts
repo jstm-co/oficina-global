@@ -172,6 +172,8 @@ svg.of-i.of-s12 { width: 12px; height: 12px; } svg.of-i.of-s14 { width: 14px; he
   background-position: calc(var(--sx) * var(--px) * -1px) calc(var(--sy) * var(--px) * -1px); }
 /* Animado: una caja con overflow oculto y, dentro, la tira de cuadros que se corre con transform */
 .of-spr.of-an { background: none; overflow: hidden; }
+/* La tira de un personaje quieto sigue en el DOM, sin dibujarse ni animarse (ver Spr). */
+.of-spr:not(.of-an) > .of-tira { display: none; }
 .of-tira { position: absolute; left: 0; top: 0; height: 100%; width: calc(var(--n) * var(--w) * var(--px) * 1px);
   background-image: var(--img); background-repeat: no-repeat; image-rendering: pixelated;
   background-size: calc(var(--iw) * var(--px) * 1px) calc(var(--ih) * var(--px) * 1px);
