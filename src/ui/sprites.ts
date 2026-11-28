@@ -46,13 +46,31 @@ import maderaParedNoneOscuro from "./assets/decorados/madera/baldosas/madera-par
 import maderaPisoClaro from "./assets/decorados/madera/baldosas/madera-piso-claro.png";
 import maderaPisoOscuro from "./assets/decorados/madera/baldosas/madera-piso-oscuro.png";
 
-export const HOJAS = { personajes: personajesPng, efectos: efectosPng, muebles: mueblesPng, mascotas: mascotasPng };
+/**
+ * Cambia una imagen incrustada (`data:`, hasta 120 000 caracteres) por una dirección corta (`blob:`) a la misma imagen.
+ * Las hojas van en variables CSS que lee cada sprite: con la imagen incrustada, el navegador volvía a copiar y leer ese
+ * texto por cada sprite animado en cada recálculo de estilos (1,6 ms por sprite). Fuera del navegador queda igual.
+ */
+export function hojaCorta(datos: string): string {
+  const m = /^data:([^;,]+);base64,(.*)$/s.exec(datos);
+  if (!m || typeof Blob === "undefined" || typeof atob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return datos;
+  try {
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: m[1] }));
+  } catch {
+    return datos;
+  }
+}
+
+export const HOJAS = { personajes: hojaCorta(personajesPng), efectos: hojaCorta(efectosPng), muebles: hojaCorta(mueblesPng), mascotas: hojaCorta(mascotasPng) };
 
 /**
  * Hoja de muebles de cada decorado que no es el clásico (JST-416): la misma disposición que `muebles.png` (un solo
  * `muebles.json`). Los pone `estilosDecorado.ts` en `--of-img-mu` de las salas con ese decorado.
  */
-export const HOJAS_DECORADO = { madera: mueblesMadera };
+export const HOJAS_DECORADO = { madera: hojaCorta(mueblesMadera) };
 
 /** Baldosas que se repiten, en `-claro` y `-oscuro` (la hoja de estilos elige según el tema). */
 export const BALDOSAS: Readonly<Record<string, string>> = {
